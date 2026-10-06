@@ -1,13 +1,20 @@
 # Checks from outside the Mac that the coach page really works, not only that
 # the Cloudflare tunnel is connected. A failed run makes GitHub email the
-# account owner. Every 30 minutes keeps a private repo inside the free
-# Actions minutes (about 1,440 billed minutes a month).
+# account owner. Hourly, because the private repo shares the account's free
+# Actions minutes with the CRM and expense repos (about 744 runs a month).
+# GitHub may delay or skip scheduled runs, so this is a backstop to the
+# Cloudflare tunnel email, not a guaranteed detection time.
 name: uptime
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "7 * * * *"
   workflow_dispatch:
+    inputs:
+      synthetic_failure:
+        description: "Also probe a path that cannot return 401, to prove the failure email arrives"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -44,4 +51,7 @@ jobs:
           # 401 = the CRM behind the gateway is alive and still requires login.
           # 530/502 here means the tunnel is up but the CRM is not answering.
           check "https://app.mindcourt.co.il/api/coach/me" 401
+          if [ "${{ inputs.synthetic_failure }}" = "true" ]; then
+            check "https://app.mindcourt.co.il/uptime-synthetic-failure" 401
+          fi
           exit $fail
