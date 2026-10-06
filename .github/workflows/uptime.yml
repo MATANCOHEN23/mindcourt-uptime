@@ -1,0 +1,47 @@
+# Checks from outside the Mac that the coach page really works, not only that
+# the Cloudflare tunnel is connected. A failed run makes GitHub email the
+# account owner. Every 30 minutes keeps a private repo inside the free
+# Actions minutes (about 1,440 billed minutes a month).
+name: uptime
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  coach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Coach page and API
+        shell: bash
+        run: |
+          set -u
+          # Cloudflare answers 403 to generic scripted clients, so the check
+          # identifies itself with a fixed User-Agent (verified 2026-10-06).
+          UA="MindCourt-Uptime/1 (+github-actions)"
+          fail=0
+          check() {
+            local url="$1" want="$2" got=""
+            for attempt in 1 2 3; do
+              got=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -m 20 "$url" || true)
+              [ "$got" = "$want" ] && break
+              sleep 20
+            done
+            if [ "$got" = "$want" ]; then
+              echo "OK   $url -> $got"
+            else
+              echo "FAIL $url -> $got (expected $want)"
+              echo "::error title=MindCourt down::$url returned $got, expected $want"
+              fail=1
+            fi
+          }
+          # 200 = page served through the tunnel from the Mac.
+          check "https://app.mindcourt.co.il/coach" 200
+          # 401 = the CRM behind the gateway is alive and still requires login.
+          # 530/502 here means the tunnel is up but the CRM is not answering.
+          check "https://app.mindcourt.co.il/api/coach/me" 401
+          exit $fail
