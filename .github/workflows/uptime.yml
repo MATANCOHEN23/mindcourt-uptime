@@ -21,7 +21,7 @@ permissions: {}
 jobs:
   coach:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Coach page and API
         shell: bash
@@ -34,9 +34,11 @@ jobs:
           check() {
             local url="$1" want="$2" got=""
             for attempt in 1 2 3; do
-              got=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -m 20 "$url" || true)
+              got=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -m 15 "$url" || true)
               [ "$got" = "$want" ] && break
-              sleep 20
+              # No wait after the last attempt: worst case is 85 s per URL,
+              # so even the manual synthetic run (3 URLs, 255 s) fits in 5 min.
+              [ "$attempt" -lt 3 ] && sleep 20
             done
             if [ "$got" = "$want" ]; then
               echo "OK   $url -> $got"
