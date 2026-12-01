@@ -57,3 +57,16 @@ jobs:
             check "https://app.mindcourt.co.il/uptime-synthetic-failure" 401
           fi
           exit $fail
+      - name: Phone alert through ntfy
+        if: failure()
+        shell: bash
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          # Added 2026-12-01: the failure email can sit unread, so a failed
+          # check also pushes to Matan's phone. Topic is a repo secret.
+          [ -n "$NTFY_TOPIC" ] || exit 0
+          curl -s -m 15 -H "Title: MindCourt לא עונה מבחוץ" -H "Priority: high" \
+            -H "Tags: rotating_light" \
+            -d "בדיקת GitHub לא הצליחה להגיע לדף המאמנים או ל-CRM. ייתכן שהמק כבוי או מנותק." \
+            "https://ntfy.sh/$NTFY_TOPIC"
