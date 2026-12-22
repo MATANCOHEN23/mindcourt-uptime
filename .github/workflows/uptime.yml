@@ -1,9 +1,15 @@
 # Checks from outside the Mac that the coach page really works, not only that
-# the Cloudflare tunnel is connected. A failed run makes GitHub email the
-# account owner. Hourly, because the private repo shares the account's free
-# Actions minutes with the CRM and expense repos (about 744 runs a month).
-# GitHub may delay or skip scheduled runs, so this is a backstop to the
-# Cloudflare tunnel email, not a guaranteed detection time.
+# the Cloudflare tunnel is connected. The probe, the failure classification and
+# the alerting live in scripts/uptime-check.sh (tests in tests/).
+#
+# A failure has to survive four attempts over about 85 seconds. A confirmed
+# outage pushes one phone alert and its end pushes one recovery notice. Runs
+# stay red for as long as the outage lasts, so GitHub's own failure email keeps
+# working as a second channel.
+#
+# The cron is hourly, but GitHub skips most of those slots (measured
+# 2026-12-22: 76 runs in 30 days, median gap 6 hours). This is a backstop to
+# the Cloudflare tunnel email, not a guaranteed detection time.
 name: uptime
 
 on:
@@ -12,61 +18,47 @@ on:
   workflow_dispatch:
     inputs:
       synthetic_failure:
-        description: "Also probe a path that cannot return 401, to prove the failure email arrives"
+        description: "Also probe a path that cannot return 401, to prove the failure alert arrives"
         type: boolean
         default: false
 
-permissions: {}
+permissions:
+  contents: read
+
+# One probe at a time, and never cancel one: it may be about to save the state.
+concurrency:
+  group: uptime
+  cancel-in-progress: false
 
 jobs:
   coach:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 4
     steps:
-      - name: Coach page and API
-        shell: bash
-        run: |
-          set -u
-          # Cloudflare answers 403 to generic scripted clients, so the check
-          # identifies itself with a fixed User-Agent (verified 2026-10-06).
-          UA="MindCourt-Uptime/1 (+github-actions)"
-          fail=0
-          check() {
-            local url="$1" want="$2" got=""
-            for attempt in 1 2 3; do
-              got=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -m 15 "$url" || true)
-              [ "$got" = "$want" ] && break
-              # No wait after the last attempt: worst case is 85 s per URL,
-              # so even the manual synthetic run (3 URLs, 255 s) fits in 5 min.
-              [ "$attempt" -lt 3 ] && sleep 20
-            done
-            if [ "$got" = "$want" ]; then
-              echo "OK   $url -> $got"
-            else
-              echo "FAIL $url -> $got (expected $want)"
-              echo "::error title=MindCourt down::$url returned $got, expected $want"
-              fail=1
-            fi
-          }
-          # 200 = page served through the tunnel from the Mac.
-          check "https://app.mindcourt.co.il/coach" 200
-          # 401 = the CRM behind the gateway is alive and still requires login.
-          # 530/502 here means the tunnel is up but the CRM is not answering.
-          check "https://app.mindcourt.co.il/api/coach/me" 401
-          if [ "${{ inputs.synthetic_failure }}" = "true" ]; then
-            check "https://app.mindcourt.co.il/uptime-synthetic-failure" 401
-          fi
-          exit $fail
-      - name: Phone alert through ntfy
-        if: failure()
-        shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Cache entries cannot be overwritten, so each change is saved under a new
+      # key and the newest one is restored by prefix. No entry means "up".
+      - name: Restore the up/down state
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        continue-on-error: true
+        with:
+          path: .uptime-state
+          key: uptime-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: uptime-state-v1-
+
+      - name: Probe the coach page and API
+        id: probe
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: |
-          # Added 2026-12-01: the failure email can sit unread, so a failed
-          # check also pushes to Matan's phone. Topic is a repo secret.
-          [ -n "$NTFY_TOPIC" ] || exit 0
-          curl -s -m 15 -H "Title: MindCourt לא עונה מבחוץ" -H "Priority: high" \
-            -H "Tags: rotating_light" \
-            -d "בדיקת GitHub לא הצליחה להגיע לדף המאמנים או ל-CRM. ייתכן שהמק כבוי או מנותק." \
-            "https://ntfy.sh/$NTFY_TOPIC"
+          SYNTHETIC_FAILURE: ${{ inputs.synthetic_failure }}
+        run: bash scripts/uptime-check.sh
+
+      - name: Save the up/down state
+        if: always() && steps.probe.outputs.state_changed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .uptime-state
+          key: uptime-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
