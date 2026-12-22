@@ -1,0 +1,26 @@
+# Tests the probe script. Runs only when it changes, never on a schedule.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "tests/**", ".github/workflows/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck scripts/*.sh tests/*.sh
+      - run: bash tests/uptime-check.test.sh
