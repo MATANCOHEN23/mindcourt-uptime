@@ -14,7 +14,8 @@
 set -u
 
 BASE_URL="${BASE_URL:-https://app.mindcourt.co.il}"
-CONTROL_URL="${CONTROL_URL:-https://www.cloudflare.com/cdn-cgi/trace}"
+# Not on Cloudflare: a Cloudflare incident must not look like a runner problem.
+CONTROL_URL="${CONTROL_URL:-https://www.gstatic.com/generate_204}"
 NTFY_URL="${NTFY_URL:-https://ntfy.sh}"
 NTFY_TOPIC="${NTFY_TOPIC:-}"
 STATE_FILE="${STATE_FILE:-.uptime-state/state}"
@@ -45,7 +46,7 @@ classify() {
   case "$code" in
     530)
       # 1033 is "tunnel has no connection"; 1016 is a broken DNS target.
-      if grep -q '1016' "$body" 2>/dev/null; then echo dns; else echo tunnel; fi ;;
+      if grep -q 'error code: 1016' "$body" 2>/dev/null; then echo dns; else echo tunnel; fi ;;
     52[0-7]) echo edge ;;
     502|503|504)
       # The gateway answers in its own JSON when it is alive and the CRM behind

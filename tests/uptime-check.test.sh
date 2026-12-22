@@ -115,7 +115,7 @@ cause() { # expected cause, plan line for both URLs
   check "classified" logged "cause=$1 http="; check "alerted once" pushes 1
 }
 cause dns "6 000"; cause connect "7 000"; cause timeout "28 000"; cause tls "60 000"; cause network "56 000"
-cause tunnel "0 530 error code: 1033"; cause dns "0 530 error code: 1016"; cause edge "0 522"
+cause tunnel "0 530 error code: 1033"; cause dns "0 530 error code: 1016"; cause tunnel "0 530 error code: 1033 ray 91016"; cause edge "0 522"
 cause crm '0 502 {"ok":false}'; cause origin "0 502 <html>Bad gateway</html>"
 cause blocked "0 403"; cause app "0 500"; cause app "0 404"
 
@@ -131,6 +131,10 @@ save_step() { grep -A3 'name: Save the up/down state' "$WF" | grep -q 'if: alway
 check "state is saved after a failed probe" save_step
 check "synthetic flag reaches the script" grep -q 'SYNTHETIC_FAILURE: ' "$WF"
 check "workflow runs this script" grep -q 'run: bash scripts/uptime-check.sh' "$WF"
+
+begin "control host"; : > "$CASE/log"
+not_cloudflare() { ! grep 'CONTROL_URL:-' "$ROOT/scripts/uptime-check.sh" | grep -qi cloudflare; }
+check "is not on Cloudflare" not_cloudflare
 
 echo "passed $pass, failed $bad"
 [ "$bad" = 0 ]
